@@ -3,7 +3,7 @@
 # Imágenes base fijadas por digest (Dependabot las actualiza) → builds reproducibles y auditables.
 
 # ── Build stage ───────────────────────────────────────────────────────────
-FROM maven:3.9-eclipse-temurin-21-alpine@sha256:308cba8b638ed7e4658cea3f8399066219466211c805f6d5728c3c9c7614661b AS builder
+FROM maven:3.10.0-eclipse-temurin-27-alpine@sha256:54fd3b7b7032df11882c13099c99bbd39fccd65256221d5468fc3d04f6b7d949 AS builder
 WORKDIR /app
 COPY pom.xml ./pom.xml
 COPY payment-service/pom.xml ./payment-service/pom.xml
