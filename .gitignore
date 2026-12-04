@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# Node
+frontend/node_modules/
+frontend/build/
+
+# Docker
+*.tar
+
+# OS
+.DS_Store

@@ -1,0 +1,108 @@
+# ─────────────────────────────────────────────
+#  BisaPay – Microservicios Spring Boot + React
+# ─────────────────────────────────────────────
+#
+#  Puertos expuestos al host:
+#    8080 → API Gateway (punto de entrada único)   [GATEWAY_PORT]
+#    3000 → Frontend React                          [FRONTEND_PORT]
+#    8081 → payment-service     (interno)           [PAYMENT_PORT]
+#    8082 → transaction-service (interno)           [TRANSACTION_PORT]
+#    8083 → ledger-service      (interno)           [LEDGER_PORT]
+#  Si alguno está ocupado en tu máquina, cámbialo con la variable entre
+#  corchetes, p. ej.: GATEWAY_PORT=18080 LEDGER_PORT=18083 docker compose up
+
+services:
+
+  # ── Ledger Service (sin dependencias externas) ──
+  ledger-service:
+    build:
+      context: .
+      dockerfile: ledger-service/Dockerfile
+    container_name: bisapay-ledger
+    ports:
+      - "${LEDGER_PORT:-8083}:8083"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks: [bisapay-net]
+
+  # ── Transaction Service ──────────────────────
+  transaction-service:
+    build:
+      context: .
+      dockerfile: transaction-service/Dockerfile
+    container_name: bisapay-transaction
+    ports:
+      - "${TRANSACTION_PORT:-8082}:8082"
+    environment:
+      LEDGER_SERVICE_URL: http://ledger-service:8083
+    depends_on:
+      ledger-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks: [bisapay-net]
+
+  # ── Payment Service ──────────────────────────
+  payment-service:
+    build:
+      context: .
+      dockerfile: payment-service/Dockerfile
+    container_name: bisapay-payment
+    ports:
+      - "${PAYMENT_PORT:-8081}:8081"
+    environment:
+      TRANSACTION_SERVICE_URL: http://transaction-service:8082
+    depends_on:
+      transaction-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks: [bisapay-net]
+
+  # ── API Gateway ──────────────────────────────
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    container_name: bisapay-gateway
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    environment:
+      PAYMENT_SERVICE_URL: http://payment-service:8081
+      LEDGER_SERVICE_URL:  http://ledger-service:8083
+    depends_on:
+      payment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks: [bisapay-net]
+
+  # ── Frontend React ───────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        REACT_APP_API_URL: http://localhost:${GATEWAY_PORT:-8080}
+    container_name: bisapay-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks: [bisapay-net]
+
+networks:
+  bisapay-net:
+    driver: bridge
