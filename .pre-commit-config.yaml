@@ -1,0 +1,36 @@
+# Hooks locales (shift-left). Son una primera barrera rápida (< 2 s) y se pueden saltar
+# con --no-verify: la barrera autoritativa es la validación en servidor (push protection
+# de GitHub + job "secrets" del pipeline), que usa la misma .gitleaks.toml.
+#
+# Instalación (una vez por clon):
+#   pipx install pre-commit        # o: brew install pre-commit
+#   pre-commit install             # instala pre-commit y pre-push (ver default_install_hook_types)
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks-staged
+        name: gitleaks (cambios staged)
+        entry: security/hooks/gitleaks.sh staged
+        language: script
+        pass_filenames: false
+        stages: [pre-commit]
+      - id: gitleaks-push
+        name: gitleaks (commits a publicar)
+        entry: security/hooks/gitleaks.sh push
+        language: script
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: check-merge-conflict
+      - id: check-yaml
+        args: [--unsafe]   # sólo sintaxis: docker compose usa tags !reset / !override

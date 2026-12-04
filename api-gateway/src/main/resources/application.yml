@@ -7,28 +7,32 @@ spring:
 
   cloud:
     gateway:
-      globalcors:
-        cors-configurations:
-          '[/**]':
-            allowedOrigins: "*"
-            allowedMethods: ["GET","POST","PUT","DELETE","OPTIONS"]
-            allowedHeaders: "*"
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowedOrigins: "*"
+                allowedMethods: ["GET","POST","PUT","DELETE","OPTIONS"]
+                allowedHeaders: "*"
 
-      routes:
-        # Payment Service → /v1/payments/**
-        - id: payment-service
-          uri: ${PAYMENT_SERVICE_URL:http://localhost:8081}
-          predicates:
-            - Path=/v1/payments/**
+          routes:
+            # Payment Service → /v1/payments/**
+            - id: payment-service
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/v1/payments/**
 
-        # Ledger Service → /v1/ledger/**
-        - id: ledger-service
-          uri: ${LEDGER_SERVICE_URL:http://localhost:8083}
-          predicates:
-            - Path=/v1/ledger/**
+            # Ledger Service → /v1/ledger/**
+            - id: ledger-service
+              uri: ${LEDGER_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/v1/ledger/**
 
-      default-filters:
-        - AddResponseHeader=X-BisaPay-Version, 1.0.0
+          default-filters:
+            - AddResponseHeader=X-BisaPay-Version, 1.0.0
+            # Hallazgo DAST (ZAP 10021): evita MIME sniffing en respuestas de la API
+            - AddResponseHeader=X-Content-Type-Options, nosniff
 
 management:
   endpoints:

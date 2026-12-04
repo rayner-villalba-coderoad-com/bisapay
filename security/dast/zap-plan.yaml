@@ -1,0 +1,95 @@
+# Plan de ZAP Automation Framework para el entorno efímero (red interna de Docker).
+# Lo ejecuta security/ephemeral/run.sh:  zap.sh -cmd -autorun /zap/plan/zap-plan.yaml
+# - Autenticación: Bearer token sintético del IdP efímero (variable DAST_TOKEN).
+# - Semillas: requests con datos sintéticos (no hay OpenAPI aún; ver docs/security-pipeline.md §5).
+# - Calibración de ruido: alertFilter documentado regla a regla (revisado por seguridad).
+env:
+  contexts:
+    - name: bisapay-api
+      urls:
+        - http://api-gateway:8080
+      includePaths:
+        - "http://api-gateway:8080/v1/.*"
+      excludePaths:
+        - "http://api-gateway:8080/actuator.*"
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+  vars:
+    target: http://api-gateway:8080
+
+jobs:
+  - type: alertFilter
+    alertFilters:
+      # 10049 "Storable and Cacheable Content": API JSON sin datos de sesión; ruido informativo.
+      - ruleId: 10049
+        newRisk: "False Positive"
+        url: "http://api-gateway:8080/v1/.*"
+        urlRegex: true
+
+  - type: replacer
+    parameters:
+      deleteAllRules: true
+    rules:
+      - description: "Bearer token sintético del IdP efímero"
+        url: "http://api-gateway:8080/.*"
+        matchType: req_header
+        matchString: Authorization
+        matchRegex: false
+        replacementString: "Bearer ${DAST_TOKEN}"
+
+  - type: requestor
+    requests:
+      - url: "${target}/v1/payments"
+        method: POST
+        headers:
+          - "Content-Type: application/json"
+        data: '{"merchantId":"synthetic-merchant-900","amount":120.5,"currency":"BOB","description":"Semilla DAST sintetica","cardLast4":"4242","cardholder":"Synthetic User"}'
+      - url: "${target}/v1/payments"
+        method: GET
+      - url: "${target}/v1/payments/TXN-SYNTHETIC0001"
+        method: GET
+      - url: "${target}/v1/payments/TXN-SYNTHETIC0001/refund"
+        method: POST
+        headers:
+          - "Content-Type: application/json"
+        data: '{"reason":"semilla sintetica"}'
+      - url: "${target}/v1/ledger/entries"
+        method: GET
+      - url: "${target}/v1/ledger/verify"
+        method: GET
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 2
+
+  - type: activeScan
+    parameters:
+      context: bisapay-api
+      maxRuleDurationInMins: 2
+      maxScanDurationInMins: 12
+      threadPerHost: 4
+    policyDefinition:
+      defaultStrength: medium
+      defaultThreshold: medium
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 2
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap-report
+  - type: report
+    parameters:
+      template: sarif-json
+      reportDir: /zap/wrk
+      reportFile: zap-report-sarif
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap-report

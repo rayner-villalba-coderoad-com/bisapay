@@ -87,19 +87,22 @@ cd transaction-service && mvn test
 cd ledger-service && mvn test
 ```
 
-## Pipeline GitHub Actions
+## Pipeline CI/CD seguro
+
+Diseño completo, supuestos y política de gates: [docs/security-pipeline.md](docs/security-pipeline.md).
 
 ```
-push / PR
-  │
-  ├── test-java (matrix: transaction-service, ledger-service)
-  │     └── mvn test + JUnit report
-  ├── sast-java → SpotBugs
-  ├── frontend-ci → lint + build
-  │
-  └── docker-build (matrix: 5 servicios, solo en push)
-        ├── Build imagen
-        ├── Trivy scan → SARIF a Security tab
-        └── Push a GHCR (solo en main)
-              └── deploy-summary
+PR      → secretos (diff) · Semgrep incremental · CodeQL · dependency review · tests → PR security gate
+main    → build → SBOM CycloneDX + procedencia SLSA + firma cosign (por digest) → SCA sobre SBOM
+        → entorno efímero aislado: E2E sintético + ZAP autenticado + IAST (JaCoCo)
+        → release gate → attestation del gate → verificación de 4 evidencias → deploy por digest
+nightly → mismo flujo sobre main con la BD de CVE del día (sin deploy)
+```
+
+```bash
+# Una vez por clon: hooks de secretos (pre-commit + pre-push)
+pipx install pre-commit && pre-commit install
+
+# Reproducir en local el entorno efímero (E2E + DAST + IAST)
+docker compose build && security/ephemeral/run.sh --local
 ```

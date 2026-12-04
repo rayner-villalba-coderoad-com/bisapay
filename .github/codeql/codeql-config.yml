@@ -1,0 +1,19 @@
+name: bisapay-codeql
+
+# security-extended: consultas de seguridad con dataflow interprocedural (CFG + taint tracking).
+# Calibración: se excluyen las consultas de precisión "low" (ruido). Las de precisión "medium"
+# se reportan pero sólo bloquean si la correlación IAST demuestra que el código se ejecutó
+# (ver security/policy.yaml → hard_gates.sast).
+queries:
+  - uses: security-extended
+
+query-filters:
+  - exclude:
+      precision: low
+
+paths-ignore:
+  - "**/src/test/**"
+  - ".semgrep/**"
+  - "frontend/build/**"
+  - "**/node_modules/**"
+  - "security-out/**"

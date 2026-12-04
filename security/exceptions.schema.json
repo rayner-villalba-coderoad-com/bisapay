@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bisapay.dev/schemas/security-exceptions/v1",
+  "title": "Excepciones de seguridad de BisaPay",
+  "description": "Fuente de verdad del formato de excepciones. La valida security/gates/evaluate.py; además se aplican reglas semánticas (caducidad, duración máxima por severidad).",
+  "type": "object",
+  "required": ["version", "exceptions"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "integer", "enum": [1] },
+    "exceptions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/exception" }
+    }
+  },
+  "$defs": {
+    "exception": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "match", "severity", "owner", "approved_by", "justification", "compensating_control", "ticket", "created", "expires"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^EXC-[0-9]{4}-[0-9]{3,}$", "description": "Identificador único, p. ej. EXC-2026-001" },
+        "match": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["category", "rule"],
+          "properties": {
+            "category": { "type": "string", "enum": ["sast", "sca", "dast"], "description": "Los secretos no admiten excepciones" },
+            "rule": { "type": "string", "minLength": 3, "description": "ID de regla, CVE/GHSA o pluginid de ZAP. Admite comodines glob" },
+            "location": { "type": "string", "minLength": 1, "description": "Glob sobre la ubicación (ruta de archivo, servicio:paquete o URL). Omitir = cualquier ubicación" }
+          }
+        },
+        "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "owner": { "type": "string", "pattern": "^@[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "description": "Responsable nominal (usuario de GitHub, no un equipo)" },
+        "approved_by": { "type": "string", "pattern": "^@[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "description": "Aprobador de seguridad (distinto del owner)" },
+        "justification": { "type": "string", "minLength": 40, "description": "Justificación técnica: por qué no se corrige ahora" },
+        "compensating_control": { "type": "string", "minLength": 20, "description": "Control compensatorio vigente mientras dure la excepción" },
+        "ticket": { "type": "string", "minLength": 3, "description": "Ticket de remediación (Jira/GitHub issue)" },
+        "created": { "type": "string", "format": "date" },
+        "expires": { "type": "string", "format": "date" }
+      }
+    }
+  }
+}

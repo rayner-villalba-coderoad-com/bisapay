@@ -1,0 +1,37 @@
+name: Security SLA (soft gates)
+
+# Semanal: métricas de remediación por severidad, alertas fuera de SLA y excepciones por caducar.
+on:
+  schedule:
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sla:
+    name: SLA report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: "pip install --only-binary=:all: -r security/requirements.txt"
+      - name: Métricas y SLA
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python security/scripts/sla_report.py
+      - name: Excepciones por caducar o inválidas
+        run: python security/gates/evaluate.py --validate-exceptions-only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sla-metrics
+          path: security-out/sla/
+          retention-days: 400

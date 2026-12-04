@@ -1,0 +1,33 @@
+# Defensa en profundidad para cuando el destino sea Kubernetes (fase 2, ver docs/security-pipeline.md):
+# el clúster rechaza cualquier imagen de BisaPay que no esté firmada por el workflow de build de main,
+# y fija el digest verificado en el Pod (evita TOCTOU entre verificación y pull).
+# SUPUESTO: OWNER/REPO = dueño y nombre reales del repositorio (en minúsculas para GHCR).
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: bisapay-verify-image-signatures
+  annotations:
+    policies.kyverno.io/title: Verificar firma keyless de imágenes BisaPay
+spec:
+  webhookTimeoutSeconds: 30
+  background: false
+  rules:
+    - name: require-signed-by-build-workflow
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      verifyImages:
+        - imageReferences:
+            - "ghcr.io/OWNER/bisapay-*"
+          failureAction: Enforce
+          mutateDigest: true
+          verifyDigest: true
+          required: true
+          attestors:
+            - entries:
+                - keyless:
+                    issuer: https://token.actions.githubusercontent.com
+                    subject: https://github.com/OWNER/REPO/.github/workflows/_build-sign.yml@refs/heads/main
+                    rekor:
+                      url: https://rekor.sigstore.dev

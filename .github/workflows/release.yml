@@ -1,0 +1,255 @@
+name: Release – build firmado, pruebas híbridas y deploy
+
+# main / nightly / manual:
+#   static ─┐
+#   tests ──┴─ build+firma+SBOM+SCA ── entorno efímero (E2E+DAST+IAST) ── gate ── attest gate ── deploy
+# Nightly re-evalúa main con la BD de CVE del día y repite DAST (sin desplegar).
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SIGSTORE_ISSUER: https://token.actions.githubusercontent.com
+
+jobs:
+  static:
+    name: static
+    uses: ./.github/workflows/_static-analysis.yml
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    with:
+      mode: full
+      # push: sólo los commits nuevos; nightly/manual: historial completo.
+      secrets-log-opts: ${{ github.event_name == 'push' && !startsWith(github.event.before, '0000000') && format('{0}..{1}', github.event.before, github.sha) || '' }}
+
+  tests:
+    name: tests
+    uses: ./.github/workflows/_test.yml
+    permissions:
+      contents: read
+
+  build:
+    name: build
+    needs: [tests]
+    uses: ./.github/workflows/_build-sign.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
+    with:
+      frontend-api-url: ${{ vars.FRONTEND_API_URL || 'http://localhost:8080' }}
+
+  hybrid:
+    name: ephemeral env (e2e + dast + iast)
+    needs: [build, static]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verificar firma antes de ejecutar (verify-before-run) y descargar por digest
+        env:
+          IMAGES: ${{ needs.build.outputs.images }}
+          SIGNER: ${{ github.server_url }}/${{ github.repository }}/.github/workflows/_build-sign.yml@${{ github.ref }}
+        run: |
+          echo "$IMAGES" | jq -c '.[]' | while read -r img; do
+            ref="$(jq -r '.name + "@" + .digest' <<<"$img")"
+            cosign verify "$ref" --certificate-identity "$SIGNER" \
+              --certificate-oidc-issuer "$SIGSTORE_ISSUER" > /dev/null
+            docker pull -q "$ref"
+            var="$(jq -r .service <<<"$img" | tr 'a-z-' 'A-Z_')_IMAGE"
+            echo "$var=$ref" >> "$GITHUB_ENV"
+            echo "✔ firma válida: $ref"
+          done
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sarif-*
+          path: security-out/sast
+          merge-multiple: true
+
+      - name: Entorno efímero aislado + E2E + DAST autenticado + IAST
+        run: security/ephemeral/run.sh
+
+      - name: Publicar DAST en code scanning
+        if: always() && vars.GHAS_ENABLED != 'false' && hashFiles('security-out/dast/zap-report-sarif.json') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: security-out/dast/zap-report-sarif.json
+          category: dast-zap
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: hybrid-results
+          path: |
+            security-out/dast/
+            security-out/e2e/
+            security-out/iast/*.xml
+            security-out/iast/correlation.json
+
+  gate:
+    name: Release security gate
+    needs: [static, build, hybrid]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Fail-closed si alguna etapa no terminó
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: |
+          echo "::error title=Security gate::Etapas previas: ${{ join(needs.*.result, ', ') }}. No se promueve."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: "pip install --only-binary=:all: -r security/requirements.txt"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sarif-*
+          path: security-out/sast
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          path: security-out/build
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hybrid-results
+          path: security-out
+      - name: Evaluar política (hard/soft gates + excepciones)
+        run: |
+          python security/gates/evaluate.py --stage release --expect secrets,sast,sca,dast \
+            --sarif security-out/sast/*.sarif \
+            --trivy security-out/build/trivy-*.json \
+            --zap security-out/dast/zap-report.json \
+            --iast security-out/iast/correlation.json \
+            --out security-out/gate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gate-result
+          path: security-out/gate/
+          retention-days: 400   # evidencia de auditoría
+
+  attest-gate:
+    name: attest gate (${{ matrix.service }})
+    needs: [build, gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.build.outputs.images) }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gate-result
+          path: gate
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # El resultado del gate queda firmado y ligado al digest: el deploy exige esta evidencia.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ matrix.name }}
+          subject-digest: ${{ matrix.digest }}
+          predicate-type: https://bisapay.dev/attestations/security-gate/v1
+          predicate-path: gate/gate-result.json
+          push-to-registry: true
+
+  deploy-staging:
+    name: deploy (staging)
+    needs: [build, attest-gate]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verificar firma, procedencia SLSA, SBOM y gate de cada imagen (hard gate)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGES: ${{ needs.build.outputs.images }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          BUILD_WF="$REPO/.github/workflows/_build-sign.yml"
+          RELEASE_WF="$REPO/.github/workflows/release.yml"
+          echo "$IMAGES" | jq -c '.[]' | while read -r img; do
+            ref="$(jq -r '.name + "@" + .digest' <<<"$img")"
+            echo "── $ref"
+            cosign verify "$ref" --certificate-oidc-issuer "$SIGSTORE_ISSUER" \
+              --certificate-identity "https://github.com/$BUILD_WF@refs/heads/main" > /dev/null
+            echo "  ✔ firma cosign (identidad: _build-sign.yml@main)"
+            common=(--repo "$REPO" --source-ref refs/heads/main --deny-self-hosted-runners)
+            gh attestation verify "oci://$ref" "${common[@]}" --signer-workflow "$BUILD_WF" \
+              --predicate-type https://slsa.dev/provenance/v1 > /dev/null
+            echo "  ✔ procedencia SLSA"
+            gh attestation verify "oci://$ref" "${common[@]}" --signer-workflow "$BUILD_WF" \
+              --predicate-type https://cyclonedx.org/bom > /dev/null
+            echo "  ✔ SBOM CycloneDX ligado al digest"
+            gh attestation verify "oci://$ref" "${common[@]}" --signer-workflow "$RELEASE_WF" \
+              --predicate-type https://bisapay.dev/attestations/security-gate/v1 --format json \
+              | jq -e 'any(.[]; .verificationResult.statement.predicate.result == "pass")' > /dev/null
+            echo "  ✔ security gate = pass"
+          done
+
+      - name: Desplegar por digest
+        env:
+          IMAGES: ${{ needs.build.outputs.images }}
+        run: |
+          # SUPUESTO: el destino real (Kubernetes, ECS, VM con compose…) no está definido.
+          # Despliega SIEMPRE por digest (nunca por tag), p. ej.:
+          #   kubectl -n bisapay set image deploy/<svc> <svc>=<name>@<digest>
+          # En Kubernetes, security/policies/kyverno-verify-images.yaml repite la verificación en admisión.
+          echo "$IMAGES" | jq -r '.[] | "\(.service) → \(.name)@\(.digest)"' | tee -a "$GITHUB_STEP_SUMMARY"

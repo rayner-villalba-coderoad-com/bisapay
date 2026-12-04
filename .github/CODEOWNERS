@@ -1,0 +1,12 @@
+# SUPUESTO: los equipos @bisapay/appsec y @bisapay/platform no existen todavía.
+# Créalos en una organización de GitHub (o reemplázalos por usuarios) antes de activar el ruleset,
+# que exige revisión de CODEOWNERS.
+
+# Política, excepciones, reglas y pipeline: cualquier cambio requiere aprobación de seguridad.
+/security/                    @bisapay/appsec
+/.semgrep/                    @bisapay/appsec
+/.gitleaks.toml               @bisapay/appsec
+/.pre-commit-config.yaml      @bisapay/appsec
+/.github/workflows/           @bisapay/appsec @bisapay/platform
+/.github/codeql/              @bisapay/appsec
+/.github/CODEOWNERS           @bisapay/appsec
