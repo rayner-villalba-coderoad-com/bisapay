@@ -17,6 +17,11 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       spring: { patterns: ["org.springframework*"] }
+    # Spring Boot 3→4 / Spring Cloud 2025→2026 es una migración (APIs eliminadas), no un bump:
+    # rompe la compilación. Se planifica a mano; Dependabot sigue proponiendo minors y parches.
+    ignore:
+      - dependency-name: "org.springframework*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /frontend
