@@ -248,12 +248,12 @@ Formato formal: [exceptions.schema.json](../security/exceptions.schema.json) (JS
 | Secretos (historial completo) | 0 | pass |
 | SAST Semgrep, reglas oficiales y propias | 0. La regla propia detectó una filtración CWE-209 en `payment-service`, ya corregida. | pass |
 | E2E en entorno efímero | 11/11 | pass |
-| DAST ZAP autenticado | 2 riesgos bajos: falta `X-Content-Type-Options` en el gateway; datos almacenados reflejados en JSON | soft (SLA 180 d) |
+| DAST ZAP autenticado | 1 riesgo bajo: datos almacenados reflejados en JSON. El de `X-Content-Type-Options` se corrigió en el gateway. | soft (SLA 180 d) |
 | IAST, cobertura en runtime | gateway 100 %, ledger 97 %, transaction 93 %, payment 81 % de líneas | – |
-| SCA de los servicios Java | Unos 180 críticos/altos con fix, todos por Spring Boot 3.4.0 (Tomcat 10.1.33, Netty, Jackson) | **hard: bloquea** |
-| SCA del frontend | 6 de nginx 1.30.6 (fix en 1.30.7, imagen base aún sin reconstruir). No aplican a esta configuración: sin mail, HTTP/2, HTTP/3, TLS ni resolver. | **hard: bloquea** |
+| SCA de los servicios Java | Spring Boot 3.4.0 → 3.5.16 y parches en la misma línea menor (Tomcat 10.1.62, Netty 4.1.141, Jackson 2.21.9, BouncyCastle 1.87). Pasó de unos 180 críticos/altos a **8**: CVE-2026-47884/47890/47892 de Spring Framework 6.2.19, corregidos sólo en 7.0.9 (Spring Boot 4). | **hard: bloquea** |
+| SCA del frontend | 0, tras pasar a `nginx-unprivileged:mainline-alpine` (nginx 1.31.7) | pass |
 
-El release gate fallará hasta que se actualice Spring Boot (3.5.x mínimo, o 4.x) y se reconstruya la base de nginx. Para nginx, mientras Dependabot propone el nuevo digest, corresponde una excepción `high`/`critical` con la justificación anterior, firmada por un responsable y un aprobador reales.
+El release gate fallará hasta resolver los 8 CVE de Spring Framework. Hay dos vías: migrar a Spring Boot 4.x, o registrar una excepción `critical` (máximo 14 días) con análisis de explotabilidad, control compensatorio, responsable y aprobador reales mientras se migra.
 
 ### Fuera de esta fase (por orden de valor)
 
