@@ -5,8 +5,8 @@ name: Build, SBOM y firma (reusable)
 # (gh attestation verify --signer-workflow / cosign --certificate-identity). Así el workflow que lo
 # invoca no puede alterar cómo se construye ni qué se firma (alineado con SLSA Build L3).
 #
-# Por imagen: build → push por digest → SBOM CycloneDX del digest → procedencia SLSA firmada →
-# attestation del SBOM → firma cosign keyless → SCA (Trivy sobre el SBOM: deps directas y transitivas).
+# Por imagen: build → push por digest → SBOM CycloneDX + SPDX del digest → procedencia SLSA firmada →
+# attestation de ambos SBOM → firma cosign keyless → SCA (Trivy sobre el SBOM: deps directas y transitivas).
 
 on:
   workflow_call:
@@ -85,6 +85,18 @@ jobs:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
 
+      # SPDX 2.3: formato de intercambio (clientes, auditores, reguladores). CycloneDX sigue siendo
+      # el formato operativo (SCA y verificación previa al deploy).
+      - name: SBOM SPDX del artefacto exacto (por digest)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: out/sbom-${{ matrix.service }}.spdx.json
+          upload-artifact: false
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Procedencia SLSA (firmada con Sigstore, ligada al digest)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -98,6 +110,14 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.build.outputs.digest }}
           sbom-path: out/sbom-${{ matrix.service }}.cdx.json
+          push-to-registry: true
+
+      - name: Attestation del SBOM SPDX (ligada al digest)
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: out/sbom-${{ matrix.service }}.spdx.json
           push-to-registry: true
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4

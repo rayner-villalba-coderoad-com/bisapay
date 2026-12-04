@@ -11,13 +11,16 @@ useDefault = true
 [[rules]]
 id = "bisapay-merchant-api-key"
 description = "API key de comercio BisaPay"
-regex = '''\bbp_(live|test)_[A-Za-z0-9]{24,64}\b'''
+# Grupos NO capturantes: gitleaks toma el primer grupo de captura como "secreto" y sólo
+# redacta eso. Con (live|test) redactaba "test" y dejaba la clave visible en logs y SARIF.
+regex = '''\bbp_(?:live|test)_[A-Za-z0-9]{24,64}\b'''
 keywords = ["bp_live_", "bp_test_"]
 
 [[rules]]
 id = "bisapay-hsm-pin"
 description = "PIN/clave de HSM o bóveda de tokens en texto plano"
-regex = '''(?i)(hsm|vault|token[_-]?vault)[_-]?(pin|password|secret)\s*[:=]\s*["']?[^\s"']{6,}'''
+# El único grupo de captura es el valor: es lo que se redacta.
+regex = '''(?i)(?:hsm|vault|token[_-]?vault)[_-]?(?:pin|password|secret)\s*[:=]\s*["']?([^\s"']{6,})'''
 keywords = ["hsm", "vault"]
 
 # ── Allowlist (mínima y auditable: cada entrada se revisa en PR por CODEOWNERS) ──

@@ -76,9 +76,9 @@ El job `PR security gate` usa `if: always()` y falla si algún análisis falló 
 Es un workflow reutilizable y aislado, la única identidad autorizada a firmar. Por cada imagen:
 
 1. Build y push a GHCR. A partir de aquí todo se refiere al **digest SHA-256**, nunca al tag.
-2. SBOM CycloneDX generado con Syft sobre `imagen@digest`, así que describe el artefacto exacto, incluidas las dependencias transitivas dentro del JAR.
+2. SBOM CycloneDX (operativo) y SPDX 2.3 (intercambio) generados con Syft sobre `imagen@digest`, así que describen el artefacto exacto, incluidas las dependencias transitivas dentro del JAR.
 3. Procedencia SLSA v1 (`attest-build-provenance`) firmada con Sigstore y publicada en el registry como referrer OCI.
-4. Attestation del SBOM, ligada al mismo digest.
+4. Attestation de ambos SBOM, ligadas al mismo digest.
 5. Firma cosign keyless con la identidad OIDC `…/_build-sign.yml@refs/heads/main`, verificable por admission controllers.
 6. SCA con Trivy sobre el SBOM. El resultado escanea exactamente lo que se despliega.
 
