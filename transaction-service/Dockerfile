@@ -13,7 +13,7 @@ COPY transaction-service/src ./transaction-service/src
 RUN mvn -B -q -f transaction-service/pom.xml package -DskipTests
 
 # ── Runtime stage ─────────────────────────────────────────────────────────
-FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70 AS runtime
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS runtime
 LABEL org.opencontainers.image.description="BisaPay Transaction Service"
 # Parches de seguridad del SO publicados después de la imagen base (el SBOM del digest los registra).
 RUN apk upgrade --no-cache \
