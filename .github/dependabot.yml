@@ -1,0 +1,35 @@
+version: 2
+
+# Mantiene al día las dependencias Y los pines por SHA/digest (actions e imágenes base).
+# cooldown: espera unos días antes de proponer una versión recién publicada — reduce la exposición a
+# paquetes comprometidos que suelen detectarse y retirarse en las primeras horas/días.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: maven
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      spring: { patterns: ["org.springframework*"] }
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      frontend-build-tooling: { dependency-type: development }
+
+  - package-ecosystem: docker
+    directories: [/api-gateway, /payment-service, /transaction-service, /ledger-service, /frontend]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
+
+  - package-ecosystem: pip
+    directory: /security
+    schedule: { interval: monthly }

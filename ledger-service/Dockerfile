@@ -1,14 +1,23 @@
-FROM eclipse-temurin:21-jdk-alpine AS builder
-# Contexto de build = raíz del repo (el pom de cada servicio hereda de ../pom.xml)
+# syntax=docker/dockerfile:1
+# Contexto de build = raíz del repo (el pom de cada servicio hereda de ../pom.xml).
+# Imágenes base fijadas por digest (Dependabot las actualiza) → builds reproducibles y auditables.
+
+# ── Build stage ───────────────────────────────────────────────────────────
+FROM maven:3.9-eclipse-temurin-21-alpine@sha256:308cba8b638ed7e4658cea3f8399066219466211c805f6d5728c3c9c7614661b AS builder
 WORKDIR /app
 COPY pom.xml ./pom.xml
 COPY ledger-service/pom.xml ./ledger-service/pom.xml
+# Capa de dependencias separada: sólo se invalida si cambia algún pom.xml
+RUN mvn -B -q -f ledger-service/pom.xml dependency:go-offline
 COPY ledger-service/src ./ledger-service/src
-RUN apk add --no-cache maven && mvn -f ledger-service/pom.xml package -DskipTests -q
+RUN mvn -B -q -f ledger-service/pom.xml package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine AS runtime
-LABEL org.opencontainers.image.description="BisaPay ledger-service"
-RUN addgroup -S bisapay && adduser -S bisapay -G bisapay
+# ── Runtime stage ─────────────────────────────────────────────────────────
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70 AS runtime
+LABEL org.opencontainers.image.description="BisaPay Ledger Service"
+# Parches de seguridad del SO publicados después de la imagen base (el SBOM del digest los registra).
+RUN apk upgrade --no-cache \
+ && addgroup -S bisapay && adduser -S bisapay -G bisapay
 WORKDIR /app
 COPY --from=builder --chown=bisapay:bisapay /app/ledger-service/target/*.jar app.jar
 USER bisapay

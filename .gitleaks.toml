@@ -1,0 +1,31 @@
+# Configuración de gitleaks compartida por: hooks locales (pre-commit/pre-push) y CI (servidor).
+# Una sola fuente de verdad → el desarrollador ve en local exactamente lo que bloqueará el pipeline.
+title = "BisaPay – detección de secretos"
+
+[extend]
+# Reglas por defecto de gitleaks (AWS, GCP, GitHub, Slack, Stripe, JWT, llaves privadas, etc.)
+useDefault = true
+
+# ── Reglas propias ─────────────────────────────────────────────────────────────
+# SUPUESTO: formato de API keys de comercios de BisaPay (ajustar al formato real).
+[[rules]]
+id = "bisapay-merchant-api-key"
+description = "API key de comercio BisaPay"
+regex = '''\bbp_(live|test)_[A-Za-z0-9]{24,64}\b'''
+keywords = ["bp_live_", "bp_test_"]
+
+[[rules]]
+id = "bisapay-hsm-pin"
+description = "PIN/clave de HSM o bóveda de tokens en texto plano"
+regex = '''(?i)(hsm|vault|token[_-]?vault)[_-]?(pin|password|secret)\s*[:=]\s*["']?[^\s"']{6,}'''
+keywords = ["hsm", "vault"]
+
+# ── Allowlist (mínima y auditable: cada entrada se revisa en PR por CODEOWNERS) ──
+[[allowlists]]
+description = "Artefactos generados y fixtures sin secretos reales"
+paths = [
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)target/''',
+  '''^security-out/''',
+  '''^\.semgrep/''',
+]

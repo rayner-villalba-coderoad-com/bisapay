@@ -1,0 +1,71 @@
+# Reglas SAST propias de BisaPay (calibradas para el dominio de pagos).
+# Cada regla tiene casos positivos/negativos en bisapay-java.java y se valida en CI con:
+#   semgrep --test .semgrep/
+# Convención de confianza: metadata.confidence = HIGH  → la regla puede bloquear (hard gate)
+#                          metadata.confidence = MEDIUM/LOW → sólo alerta (soft gate)
+rules:
+  # ── Taint analysis: datos del titular/tarjeta → logs ─────────────────────────
+  - id: bisapay-cardholder-data-in-logs
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Datos del titular o de la tarjeta fluyen hacia un log o stdout sin enmascarar
+      (CWE-532, PCI DSS req. 3.4/10). Enmascara con Masking.mask(...) o elimina el dato del log.
+    metadata:
+      category: security
+      cwe: "CWE-532: Insertion of Sensitive Information into Log File"
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      security-severity: "7.5"
+    pattern-sources:
+      - pattern-either:
+          - pattern: $X.cardholder()
+          - pattern: $X.cardLast4()
+          - pattern: $X.getCardholder()
+          - pattern: $X.getCardLast4()
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Masking.mask(...)
+          - pattern: $X.mask(...)
+    pattern-sinks:
+      - pattern-either:
+          - patterns:
+              - pattern: $LOG.$LEVEL(...)
+              - metavariable-regex:
+                  metavariable: $LOG
+                  regex: (?i)^(log|logger)$
+              - metavariable-regex:
+                  metavariable: $LEVEL
+                  regex: ^(trace|debug|info|warn|error)$
+          - pattern: System.out.$P(...)
+          - pattern: System.err.$P(...)
+
+  # ── Exposición de detalles internos en handlers genéricos ────────────────────
+  - id: bisapay-exception-detail-leak
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Un handler genérico devuelve al cliente el mensaje interno de la excepción ($EX.getMessage()).
+      En llamadas Feign incluye URLs y respuestas de servicios internos (CWE-209).
+      Devuelve un mensaje genérico y registra el detalle sólo en logs.
+    metadata:
+      category: security
+      cwe: "CWE-209: Generation of Error Message Containing Sensitive Information"
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: MEDIUM
+      security-severity: "5.3"
+    patterns:
+      - pattern-inside: |
+          @ExceptionHandler(...)
+          $RET $METHOD(..., $TYPE $EX, ...) { ... }
+      - metavariable-regex:
+          metavariable: $TYPE
+          # Sólo tipos genéricos: las excepciones de negocio (IllegalStateException, etc.)
+          # llevan mensajes pensados para el cliente y no deben generar ruido.
+          regex: ^(Exception|RuntimeException|Throwable|FeignException)$
+      - pattern-either:
+          - pattern: ProblemDetail.forStatusAndDetail($STATUS, $EX.getMessage())
+          - pattern: $PD.setDetail($EX.getMessage())

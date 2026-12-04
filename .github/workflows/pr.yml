@@ -1,0 +1,111 @@
+name: PR – seguridad y calidad
+
+# Carril rápido (objetivo: < 10 min). Análisis incremental sobre el diff del PR:
+#  - secretos: sólo commits del PR · SAST Semgrep: sólo hallazgos nuevos (baseline = base del PR)
+#  - CodeQL: diff-informed; su bloqueo lo hace la regla "code scanning" del ruleset (sólo alertas nuevas)
+#  - SCA: dependency review sólo de dependencias añadidas/cambiadas (incluye transitivas Maven)
+# El DAST/IAST corre en release (main) y nightly: ver release.yml.
+
+on:
+  pull_request:
+    branches: [main, develop]
+
+permissions: {}
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: static
+    uses: ./.github/workflows/_static-analysis.yml
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    with:
+      mode: diff
+      base-sha: ${{ github.event.pull_request.base.sha }}
+      secrets-log-opts: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+
+  tests:
+    name: tests
+    uses: ./.github/workflows/_test.yml
+    permissions:
+      contents: read
+
+  dependency-review:
+    name: sca (dependency review)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write          # envío del grafo de dependencias Maven (transitivas)
+      pull-requests: write     # comentario resumen en el PR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # GitHub sólo ve las dependencias directas de un pom.xml; esto envía el árbol resuelto.
+      # No disponible para PRs desde forks (token de sólo lectura).
+      - name: Enviar árbol Maven resuelto (incluye transitivas)
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: advanced-security/maven-dependency-submission-action@a64327a7329c9939cf675e458452febe1894a70c # v6.0.1
+        with:
+          directory: .
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime        # el tooling de build (devDependencies) no bloquea
+          retry-on-snapshot-warnings: true
+          show-patched-versions: true
+          comment-summary-in-pr: on-failure
+
+  gate:
+    name: PR security gate
+    needs: [static]
+    # always(): si un análisis falla o se cancela, este check debe FALLAR (no quedar "skipped",
+    # que GitHub trata como éxito en checks requeridos).
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fail-closed si algún análisis no terminó
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "::error title=Security gate::Un análisis de seguridad falló o se canceló (secretos detectados o error del escáner). Revisa el job 'static'."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: "pip install --only-binary=:all: -r security/requirements.txt"
+
+      # Sólo resultados incrementales: Semgrep (nuevos) + gitleaks (commits del PR).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sarif-{semgrep,gitleaks}
+          path: security-out/in
+          merge-multiple: true
+
+      - name: Evaluar política
+        run: |
+          python security/gates/evaluate.py --stage pr --expect secrets,sast \
+            --sarif security-out/in/*.sarif --out security-out/gate
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gate-result-pr
+          path: security-out/gate/

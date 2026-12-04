@@ -13,3 +13,9 @@ frontend/build/
 
 # OS
 .DS_Store
+
+# Java
+**/target/
+
+# Resultados locales de los análisis de seguridad
+security-out/

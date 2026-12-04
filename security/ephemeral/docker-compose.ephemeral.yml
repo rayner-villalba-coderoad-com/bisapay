@@ -1,0 +1,68 @@
+# Overlay del entorno efímero para DAST + IAST. No usar directamente: lo invoca
+# security/ephemeral/run.sh sobre docker-compose.yml.
+#
+# Aislamiento:
+#  - Red "internal": sin salida a Internet y sin puertos publicados al host.
+#    E2E, ZAP y el IdP corren como contenedores dentro de la misma red.
+#  - Imágenes inmutables por digest (las mismas que se firmaron y que se desplegarán).
+#  - Sin estado persistente: todo se destruye con "down -v" al terminar.
+#
+# IAST: cada servicio Java arranca con el agente JaCoCo (JAVA_TOOL_OPTIONS) y vuelca
+# la cobertura al apagarse (por eso stop_grace_period amplio).
+
+x-iast-volumes: &iast-volumes
+  - ${IAST_DIR:?define IAST_DIR}/agent:/iast/agent:ro
+  - ${IAST_DIR:?define IAST_DIR}/exec:/iast/exec
+
+services:
+  ledger-service:
+    container_name: !reset null   # nombres únicos por proyecto (sin choques con otros stacks)
+    image: ${LEDGER_SERVICE_IMAGE:?define LEDGER_SERVICE_IMAGE}
+    ports: !reset []
+    stop_grace_period: 40s
+    environment:
+      JAVA_TOOL_OPTIONS: "-javaagent:/iast/agent/jacocoagent.jar=destfile=/iast/exec/ledger-service.exec,includes=com.bisapay.*"
+    volumes: *iast-volumes
+
+  transaction-service:
+    container_name: !reset null   # nombres únicos por proyecto (sin choques con otros stacks)
+    image: ${TRANSACTION_SERVICE_IMAGE:?define TRANSACTION_SERVICE_IMAGE}
+    ports: !reset []
+    stop_grace_period: 40s
+    environment:
+      JAVA_TOOL_OPTIONS: "-javaagent:/iast/agent/jacocoagent.jar=destfile=/iast/exec/transaction-service.exec,includes=com.bisapay.*"
+    volumes: *iast-volumes
+
+  payment-service:
+    container_name: !reset null   # nombres únicos por proyecto (sin choques con otros stacks)
+    image: ${PAYMENT_SERVICE_IMAGE:?define PAYMENT_SERVICE_IMAGE}
+    ports: !reset []
+    stop_grace_period: 40s
+    environment:
+      JAVA_TOOL_OPTIONS: "-javaagent:/iast/agent/jacocoagent.jar=destfile=/iast/exec/payment-service.exec,includes=com.bisapay.*"
+    volumes: *iast-volumes
+
+  api-gateway:
+    container_name: !reset null   # nombres únicos por proyecto (sin choques con otros stacks)
+    image: ${API_GATEWAY_IMAGE:?define API_GATEWAY_IMAGE}
+    ports: !reset []
+    stop_grace_period: 40s
+    environment:
+      JAVA_TOOL_OPTIONS: "-javaagent:/iast/agent/jacocoagent.jar=destfile=/iast/exec/api-gateway.exec,includes=com.bisapay.*"
+    volumes: *iast-volumes
+
+  frontend:
+    container_name: !reset null   # nombres únicos por proyecto (sin choques con otros stacks)
+    image: ${FRONTEND_IMAGE:?define FRONTEND_IMAGE}
+    ports: !reset []
+
+  # IdP sintético (OAuth2/OIDC) para flujos autenticados de E2E y DAST.
+  mock-oauth2:
+    image: ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202
+    environment:
+      SERVER_PORT: "8080"
+    networks: [bisapay-net]
+
+networks:
+  bisapay-net:
+    internal: true

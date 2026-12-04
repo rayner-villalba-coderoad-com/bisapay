@@ -1,0 +1,11 @@
+# Rutas excluidas del SAST de Semgrep (reemplaza los defaults de Semgrep).
+# Fixtures intencionalmente vulnerables de las reglas propias
+.semgrep/
+# Código de test y artefactos generados
+**/src/test/
+**/target/
+frontend/build/
+node_modules/
+security-out/
+# Lockfiles: los cubre el SCA, no el SAST
+package-lock.json

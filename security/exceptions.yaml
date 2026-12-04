@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=./exceptions.schema.json
+#
+# Registro de excepciones de seguridad. Cambios sólo vía PR aprobado por CODEOWNERS (seguridad).
+# Reglas (validadas automáticamente en cada pipeline):
+#   - Todos los campos son obligatorios; owner y approved_by deben ser personas distintas.
+#   - Caducidad máxima: critical 14 d, high 30 d, medium 90 d, low 180 d (security/policy.yaml).
+#   - Una excepción caducada deja de aplicarse: el hallazgo vuelve a bloquear.
+#   - Los secretos no admiten excepción: se rotan.
+#
+# Plantilla (copiar dentro de "exceptions"):
+#
+#   - id: EXC-2026-001
+#     match:
+#       category: sca                          # sast | sca | dast
+#       rule: CVE-2026-12345                   # regla, CVE/GHSA o pluginid ZAP (admite glob)
+#       location: "api-gateway:io.netty:*"     # opcional: glob sobre ruta / servicio:paquete / URL
+#     severity: high
+#     owner: "@responsable-nominal"
+#     approved_by: "@revisor-seguridad"
+#     justification: >-
+#       La ruta vulnerable (decodificador HTTP/2) no se usa: el gateway sólo expone HTTP/1.1
+#       detrás del balanceador. El fix requiere Spring Cloud 2025.x (migración en curso).
+#     compensating_control: >-
+#       HTTP/2 deshabilitado en el balanceador y regla WAF que bloquea frames anómalos.
+#     ticket: SEC-123
+#     created: "2026-12-04"
+#     expires: "2027-01-03"
+
+version: 1
+exceptions: []

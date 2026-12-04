@@ -1,0 +1,167 @@
+name: Static analysis (reusable)
+
+# Secretos (gitleaks) + SAST (Semgrep con taint propio + CodeQL con dataflow/CFG/taint).
+# mode=diff (PR): Semgrep sólo reporta hallazgos NUEVOS respecto al commit base, gitleaks sólo
+# escanea los commits del PR, y CodeQL usa análisis "diff-informed" en PRs.
+# mode=full (main/nightly): análisis completo, insumo del gate de release y de la correlación IAST.
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "diff | full"
+        type: string
+        default: full
+      base-sha:
+        description: "Commit base para el análisis incremental (PR)"
+        type: string
+        default: ""
+      secrets-log-opts:
+        description: "Rango git para gitleaks (vacío = historial completo)"
+        type: string
+        default: ""
+
+permissions: {}
+
+env:
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  SEMGREP_IMAGE: semgrep/semgrep:1.188.0@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+  # Subir SARIF a code scanning requiere GHAS en repos privados; el gate no depende de ello.
+  UPLOAD_SARIF: ${{ vars.GHAS_ENABLED != 'false' }}
+
+jobs:
+  secrets:
+    name: secrets (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Escanear commits (validación en servidor, misma config que los hooks)
+        env:
+          LOG_OPTS: ${{ inputs.secrets-log-opts }}
+        run: |
+          mkdir -p security-out/secrets
+          ARGS=()
+          if [ -n "$LOG_OPTS" ]; then ARGS+=(--log-opts="$LOG_OPTS"); fi
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            "$GITLEAKS_IMAGE" git "${ARGS[@]}" --config .gitleaks.toml --redact --no-banner \
+            --exit-code 1 --report-format sarif --report-path security-out/secrets/gitleaks.sarif .
+
+      - name: Publicar en code scanning
+        if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('security-out/secrets/gitleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: security-out/secrets/gitleaks.sarif
+          category: gitleaks
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sarif-gitleaks
+          path: security-out/secrets/gitleaks.sarif
+          if-no-files-found: ignore
+
+  semgrep:
+    name: sast (semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.mode == 'diff' && 0 || 1 }}
+          persist-credentials: false
+
+      - name: Tests de las reglas propias (evita reglas rotas o ruidosas)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" \
+            semgrep --test --config .semgrep/bisapay-java.yml .semgrep/bisapay-java.java
+
+      - name: Semgrep (incremental sobre el diff en PR)
+        env:
+          MODE: ${{ inputs.mode }}
+          BASE_SHA: ${{ inputs.base-sha }}
+        run: |
+          mkdir -p security-out/sast
+          ARGS=()
+          if [ "$MODE" = "diff" ] && [ -n "$BASE_SHA" ]; then ARGS+=(--baseline-commit "$BASE_SHA"); fi
+          docker run --rm -v "$PWD:/src" -w /src \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
+            "$SEMGREP_IMAGE" semgrep scan --metrics off \
+            --config p/java --config p/javascript --config p/react \
+            --config .semgrep/bisapay-java.yml \
+            --sarif --output security-out/sast/semgrep.sarif "${ARGS[@]}"
+
+      - name: Publicar en code scanning
+        if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('security-out/sast/semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: security-out/sast/semgrep.sarif
+          category: semgrep
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sarif-semgrep
+          path: security-out/sast/semgrep.sarif
+          if-no-files-found: ignore
+
+  codeql:
+    name: sast (codeql ${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: java-kotlin
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - if: matrix.build-mode == 'manual'
+        name: Compilar (build real → CFG/dataflow más precisos que buildless)
+        run: mvn -B -ntp -q -DskipTests compile
+
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+          output: security-out/sast
+          upload: ${{ env.UPLOAD_SARIF == 'true' && 'always' || 'never' }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-codeql-${{ matrix.language }}
+          path: security-out/sast/*.sarif

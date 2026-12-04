@@ -1,0 +1,168 @@
+name: Build, SBOM y firma (reusable)
+
+# Workflow reutilizable y aislado: es la ÚNICA identidad autorizada a firmar imágenes.
+# El despliegue exige que la firma y la procedencia provengan de este archivo en refs/heads/main
+# (gh attestation verify --signer-workflow / cosign --certificate-identity). Así el workflow que lo
+# invoca no puede alterar cómo se construye ni qué se firma (alineado con SLSA Build L3).
+#
+# Por imagen: build → push por digest → SBOM CycloneDX del digest → procedencia SLSA firmada →
+# attestation del SBOM → firma cosign keyless → SCA (Trivy sobre el SBOM: deps directas y transitivas).
+
+on:
+  workflow_call:
+    inputs:
+      frontend-api-url:
+        description: URL pública del API gateway que se embebe en el build del frontend
+        type: string
+        default: http://localhost:8080
+    outputs:
+      images:
+        description: 'JSON: [{"service","name","digest"}]'
+        value: ${{ jobs.collect.outputs.images }}
+
+permissions: {}
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  UPLOAD_SARIF: ${{ vars.GHAS_ENABLED != 'false' }}
+
+jobs:
+  image:
+    name: image (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write          # push a GHCR (imagen, firma y attestations)
+      id-token: write          # identidad OIDC para firma keyless (Sigstore/Fulcio)
+      attestations: write
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-gateway, payment-service, transaction-service, ledger-service, frontend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Nombre de imagen
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bisapay-${{ matrix.service }}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.service == 'frontend' && 'frontend' || '.' }}
+          file: ${{ matrix.service }}/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: ${{ matrix.service == 'frontend' && format('REACT_APP_API_URL={0}', inputs.frontend-api-url) || '' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Procedencia y SBOM se generan abajo como attestations firmadas y verificables.
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,scope=${{ matrix.service }},mode=max
+
+      - name: SBOM CycloneDX del artefacto exacto (por digest)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          format: cyclonedx-json
+          output-file: out/sbom-${{ matrix.service }}.cdx.json
+          upload-artifact: false
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Procedencia SLSA (firmada con Sigstore, ligada al digest)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attestation del SBOM (ligada al digest)
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: out/sbom-${{ matrix.service }}.cdx.json
+          push-to-registry: true
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Firma keyless de la imagen (verificable por admission controllers)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      - name: Clave de caché diaria para la BD de vulnerabilidades
+        id: day
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ steps.day.outputs.day }}
+          restore-keys: trivy-db-
+
+      - name: SCA sobre el SBOM (dependencias directas y transitivas del artefacto)
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          mkdir -p ~/.cache/trivy
+          trivy() {
+            docker run --rm --user "$(id -u):$(id -g)" -e TRIVY_CACHE_DIR=/cache \
+              -v "$HOME/.cache/trivy:/cache" -v "$PWD/out:/out" "$TRIVY_IMAGE" "$@"
+          }
+          trivy sbom --scanners vuln --format json --output "/out/trivy-${SERVICE}.json" "/out/sbom-${SERVICE}.cdx.json"
+          trivy convert --format sarif --output "/out/trivy-${SERVICE}.sarif" "/out/trivy-${SERVICE}.json"
+
+      - name: Publicar SCA en code scanning
+        if: env.UPLOAD_SARIF == 'true'
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: out/trivy-${{ matrix.service }}.sarif
+          category: sca-${{ matrix.service }}
+
+      - name: Metadatos del artefacto
+        env:
+          SERVICE: ${{ matrix.service }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          jq -n --arg s "$SERVICE" --arg n "$IMAGE" --arg d "$DIGEST" \
+            '{service: $s, name: $n, digest: $d}' > "out/image-${SERVICE}.json"
+          echo "### 📦 ${SERVICE}: \`${IMAGE}@${DIGEST}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.service }}
+          path: out/
+
+  collect:
+    name: collect digests
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      images: ${{ steps.collect.outputs.images }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          path: out
+          merge-multiple: true
+      - id: collect
+        run: echo "images=$(jq -cs 'sort_by(.service)' out/image-*.json)" >> "$GITHUB_OUTPUT"
