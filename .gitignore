@@ -19,3 +19,4 @@ frontend/build/
 
 # Resultados locales de los análisis de seguridad
 security-out/
+docs/**

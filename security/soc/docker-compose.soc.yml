@@ -1,0 +1,45 @@
+# Stack de observabilidad para la demo SOC: Loki (log central) + Grafana (dashboard).
+#
+# El edge_logger.py (host) hace push directo a Loki /loki/api/v1/push; detector.py
+# consulta Loki por LogQL. Grafana queda provisionado con el datasource y un
+# dashboard de ataques/alertas.
+#
+# Nota: se omite Promtail a propósito. El edge_logger ya centraliza TODOS los
+# requests (con status, firma de body y labels de verdad) mediante push directo,
+# lo que es más robusto que montar el socket de Docker para raspar contenedores
+# (y funciona igual cuando el backend es el mock, sin contenedores bisapay).
+#
+# Imágenes fijadas por tag (en producción: fijar por digest, como el resto del repo).
+
+services:
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: soc-loki
+    command: -config.file=/etc/loki/loki-config.yml
+    ports:
+      - "${LOKI_PORT:-3100}:3100"
+    volumes:
+      - ./loki-config.yml:/etc/loki/loki-config.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3100/ready || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: soc-grafana
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+      GF_SECURITY_ADMIN_PASSWORD: "admin"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      loki:
+        condition: service_healthy

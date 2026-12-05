@@ -1,0 +1,14 @@
+# kind-cluster.yaml — clúster efímero de la demo SOC (VECTOR 3 en Kubernetes real).
+#
+# disableDefaultCNI: true  → se quita kindnet (que NO aplica NetworkPolicy) para
+#   instalar Calico, que SÍ las hace cumplir. Sin esto, el "bloqueo lateral" del
+#   Vector 3 no sería real (kindnet deja pasar todo).
+# podSubnet 192.168.0.0/16 = rango por defecto de Calico (coinciden a propósito).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: socv3
+networking:
+  disableDefaultCNI: true
+  podSubnet: "192.168.0.0/16"
+nodes:
+  - role: control-plane

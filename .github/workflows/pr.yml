@@ -54,11 +54,36 @@ jobs:
           cache: maven
       # GitHub sólo ve las dependencias directas de un pom.xml; esto envía el árbol resuelto.
       # No disponible para PRs desde forks (token de sólo lectura).
+      # IMPORTANTE: en un evento pull_request, github.sha es el MERGE commit, no el head.
+      # dependency-review compara contra head.sha, así que el snapshot de head debe fijarse a
+      # head.sha / head.ref (simétrico con el del commit base); si no, el árbol resuelto queda
+      # bajo el merge-sha, dependency-review no lo encuentra y evalúa un head incompleto/obsoleto.
       - name: Enviar árbol Maven resuelto (incluye transitivas)
         if: github.event.pull_request.head.repo.full_name == github.repository
         uses: advanced-security/maven-dependency-submission-action@a64327a7329c9939cf675e458452febe1894a70c # v6.0.1
         with:
           directory: .
+          snapshot-sha: ${{ github.event.pull_request.head.sha }}
+          snapshot-ref: refs/heads/${{ github.event.pull_request.head.ref }}
+          correlator: maven-dependency-graph
+      # El review compara snapshots base vs head. Si el commit base no tiene snapshot Maven, TODO el
+      # árbol aparece como "añadido" y bloquean vulnerabilidades preexistentes que el PR no introdujo.
+      # Se envía también el del commit base (mismo correlator que dependency-graph.yml en main).
+      - name: Checkout del commit base
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .base
+          persist-credentials: false
+      - name: Enviar árbol Maven resuelto del commit base
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: advanced-security/maven-dependency-submission-action@a64327a7329c9939cf675e458452febe1894a70c # v6.0.1
+        with:
+          directory: .base
+          snapshot-sha: ${{ github.event.pull_request.base.sha }}
+          snapshot-ref: refs/heads/${{ github.event.pull_request.base.ref }}
+          correlator: maven-dependency-graph
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high

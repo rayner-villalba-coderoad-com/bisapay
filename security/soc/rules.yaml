@@ -1,0 +1,45 @@
+# rules.yaml — Reglas de detección de la demo SOC (REFERENCIA / documentación).
+#
+# detector.py lleva estas mismas reglas embebidas (stdlib, sin dependencia de YAML)
+# para ser siempre ejecutable. Este archivo documenta el ruleset y sirve de base
+# para ajustar umbrales. Editar detector.py (SIGNATURES, *_THRESHOLD) para cambiarlas.
+
+signatures:        # OWASP A03 — Inyección (match sobre path + query + body)
+  - id: sqli
+    severity: high
+    pattern: "(' | %27) (or|and) ['\"\\d] | union select | ; (drop|delete|update|insert) | sleep( | -- | /*"
+  - id: path_traversal
+    severity: high
+    pattern: "../ | ..%2f | %2e%2e | /etc/passwd | /etc/shadow"
+  - id: xss
+    severity: medium
+    pattern: "<script | javascript: | onerror= | onload= | <img ... src="
+  - id: cmd_injection
+    severity: high
+    pattern: "; (cat|ls|whoami|id|curl|wget|nc) | $( | `...` | | sh|bash"
+  - id: ssrf          # A10 — param de URL hacia host interno/metadata o esquema peligroso
+    severity: high
+    pattern: "(callback_url|image_url|url|uri|target|redirect|webhook)=…(169.254.169.254|metadata|localhost|127.0.0.1|10.x|192.168.x|*-service|internal) | (file|gopher|dict)://"
+
+anomalies:
+  volumetric:      # A04 / OAT — card-testing / abuso
+    severity: high
+    window_ms: 4000
+    threshold: 8           # nº de POST /v1/payments por atacante dentro de la ventana
+    detect_at: "request que cruza el umbral"
+  recon:           # A01/A05 — enumeración low-and-slow / IDOR + exposición
+    severity: medium
+    threshold: 4           # nº de endpoints sensibles distintos (/actuator, /v1/payments/{id})
+    paths: ["^/actuator(/|$)", "^/v1/payments/[^/]+$"]
+    detect_at: "request que cruza el umbral"
+
+# Verdad de terreno (ground truth) para FPR: cada request de vector2_app.sh viaja con
+#   X-Sim-Label: malicious|benign
+# El detector NO usa ese header para decidir; solo se compara su predicción contra él.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# Estas reglas son del VECTOR 2 (App/API). Los controles de los otros vectores no
+# son firmas sobre requests, sino decisiones de herramientas/runtime:
+#   VECTOR 1 (Pipeline):  gitleaks (.gitleaks.toml) · Trivy/gate (security-out/) · docker inspect + policies/image-policy.json
+#   VECTOR 3 (Runtime):   segmentación de red docker · docker inspect (socket/privileged/root) · runtime/baseline.json
+# Cada uno emite al log central vía soc_event.py con el mismo esquema de incidente.
