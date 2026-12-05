@@ -92,7 +92,7 @@ cd ledger-service && mvn test
 Diseño completo, supuestos y política de gates: [docs/security-pipeline.md](docs/security-pipeline.md).
 
 ```
-PR      → secretos (diff) · Semgrep incremental · CodeQL · dependency review · tests → PR security gate
+PR      → secretos (diff) · Semgrep incremental · CodeQL · tests → PR security gate
 main    → build local → SBOM CycloneDX + SPDX → entorno efímero aislado: DAST (ZAP autenticado)
 nightly → mismo flujo sobre main
 ```

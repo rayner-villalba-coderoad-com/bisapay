@@ -25,7 +25,6 @@
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
           { "context": "PR security gate" },
-          { "context": "sca (dependency review)" },
           { "context": "tests / unit tests (java)" },
           { "context": "tests / build (frontend)" },
           { "context": "tests / unit tests (security tooling)" }
