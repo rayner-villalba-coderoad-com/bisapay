@@ -93,16 +93,14 @@ Diseño completo, supuestos y política de gates: [docs/security-pipeline.md](do
 
 ```
 PR      → secretos (diff) · Semgrep incremental · CodeQL · dependency review · tests → PR security gate
-main    → build → SBOM CycloneDX + procedencia SLSA + firma cosign (por digest) → SCA sobre SBOM
-        → entorno efímero aislado: E2E sintético + ZAP autenticado + IAST (JaCoCo)
-        → release gate → attestation del gate → verificación de 4 evidencias → deploy por digest
-nightly → mismo flujo sobre main con la BD de CVE del día (sin deploy)
+main    → build local → SBOM CycloneDX + SPDX → entorno efímero aislado: DAST (ZAP autenticado)
+nightly → mismo flujo sobre main
 ```
 
 ```bash
 # Una vez por clon: hooks de secretos (pre-commit + pre-push)
 pipx install pre-commit && pre-commit install
 
-# Reproducir en local el entorno efímero (E2E + DAST + IAST)
+# Reproducir en local el entorno efímero (DAST)
 docker compose build && security/ephemeral/run.sh --local
 ```
