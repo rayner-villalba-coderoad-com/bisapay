@@ -79,7 +79,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ inputs.mode == 'diff' && 0 || 1 }}
+          # Strings, no números: en expresiones de Actions `cond && 0 || 1` siempre da 1 (0 es falsy),
+          # lo que deja un clon superficial sin el commit base y rompe --baseline-commit.
+          fetch-depth: ${{ inputs.mode == 'diff' && '0' || '1' }}
           persist-credentials: false
 
       - name: Tests de las reglas propias (evita reglas rotas o ruidosas)
