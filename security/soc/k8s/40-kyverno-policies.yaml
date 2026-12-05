@@ -1,0 +1,45 @@
+# 40-kyverno-policies.yaml — control de "config drift" en runtime (escenario C).
+#
+# Kyverno es el admission controller que materializa el baseline de configuración.
+# La regla replica EXACTAMENTE el env_denylist de runtime/baseline.json (la misma
+# "verdad" que usa la variante Docker del Vector 3), de modo que un Pod que
+# introduzca una variable sensible = DRIFT → se rechaza en admisión (Enforce).
+#
+# Se aplica a los namespaces de la demo (soc-demo=true). En bisapay-drift, PSA está
+# en 'baseline' (no mira env), así que aquí el control que detecta el drift es KYVERNO
+# —no PSA—, lo que mantiene separados los dos controles del Vector 3.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: bisapay-runtime-baseline
+  annotations:
+    policies.kyverno.io/title: Baseline de runtime BisaPay (anti-drift)
+    policies.kyverno.io/category: Configuration Drift
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-sensitive-env
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaceSelector:
+                matchLabels:
+                  soc-demo: "true"
+      validate:
+        message: >-
+          DRIFT de configuración: variable de entorno sensible prohibida por el
+          baseline (AWS_SECRET_ACCESS_KEY / AWS_ACCESS_KEY_ID / DOCKER_HOST / LD_PRELOAD).
+        foreach:
+          - list: "request.object.spec.containers"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ element.env[].name || `[]` }}"
+                    operator: AnyIn
+                    value:
+                      - AWS_SECRET_ACCESS_KEY
+                      - AWS_ACCESS_KEY_ID
+                      - DOCKER_HOST
+                      - LD_PRELOAD

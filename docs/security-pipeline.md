@@ -2,6 +2,8 @@
 
 Arquitectura de seguridad del pipeline (GitHub Actions): shift-left, cadena de suministro, análisis híbrido SAST/DAST/IAST/SCA, gates y excepciones. Todo lo descrito aquí está implementado en el repositorio; las rutas enlazan a la configuración real.
 
+> Este pipeline es la **Etapa V (análisis de debilidades)** del modelo de amenazas de BisaPay, que sigue la metodología **PASTA**: ver [docs/modelo-amenazas-pasta.md](modelo-amenazas-pasta.md). La **Etapa VI (simulación de ataques)** y las métricas MTTD/MTTR/Dwell/FPR viven en el arnés SOC ([security/soc/](../security/soc/)).
+
 ## Supuestos
 
 Los datos que faltaban del entorno se resolvieron con estos supuestos. Revísalos antes de activar el pipeline.

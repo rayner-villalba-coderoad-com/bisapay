@@ -1,6 +1,6 @@
 # 💳 BisaPay – Payment Gateway (Microservicios)
 
-Demo de pasarela de pagos con **microservicios Spring Boot 3 / Java 21** y frontend **React**, orquestados con Docker Compose y un pipeline CI/CD en GitHub Actions.
+Demo de pasarela de pagos con **microservicios Spring Boot 4 / Java 21** y frontend **React**, orquestados con Docker Compose y un pipeline CI/CD en GitHub Actions.
 
 ## Arquitectura
 
@@ -92,17 +92,15 @@ cd ledger-service && mvn test
 Diseño completo, supuestos y política de gates: [docs/security-pipeline.md](docs/security-pipeline.md).
 
 ```
-PR      → secretos (diff) · Semgrep incremental · CodeQL · dependency review · tests → PR security gate
-main    → build → SBOM CycloneDX + procedencia SLSA + firma cosign (por digest) → SCA sobre SBOM
-        → entorno efímero aislado: E2E sintético + ZAP autenticado + IAST (JaCoCo)
-        → release gate → attestation del gate → verificación de 4 evidencias → deploy por digest
-nightly → mismo flujo sobre main con la BD de CVE del día (sin deploy)
+PR      → secretos (diff) · Semgrep incremental · CodeQL · tests → PR security gate
+main    → build local → SBOM CycloneDX + SPDX → entorno efímero aislado: DAST (ZAP autenticado)
+nightly → mismo flujo sobre main
 ```
 
 ```bash
 # Una vez por clon: hooks de secretos (pre-commit + pre-push)
 pipx install pre-commit && pre-commit install
 
-# Reproducir en local el entorno efímero (E2E + DAST + IAST)
+# Reproducir en local el entorno efímero (DAST)
 docker compose build && security/ephemeral/run.sh --local
 ```

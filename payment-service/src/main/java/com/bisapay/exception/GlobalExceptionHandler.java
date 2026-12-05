@@ -1,15 +1,16 @@
 package com.bisapay.exception;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import feign.FeignException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.stream.Collectors;
 
@@ -31,6 +32,19 @@ public class GlobalExceptionHandler {
             .collect(Collectors.joining(", "));
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, detail);
         pd.setTitle("Validation Error");
+        return pd;
+    }
+
+    /**
+     * JSON mal formado o con tipos inválidos (p. ej. "amount": null; Jackson 3 rechaza null en
+     * primitivos por defecto). Es un error del cliente: 400 sin el mensaje del parser (CWE-209).
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail handleUnreadable(HttpMessageNotReadableException ex) {
+        log.debug("Cuerpo de la petición ilegible", ex);
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+            "El cuerpo de la petición no es un JSON válido para esta operación.");
+        pd.setTitle("Bad Request");
         return pd;
     }
 
@@ -67,7 +81,7 @@ public class GlobalExceptionHandler {
         try {
             JsonNode body = objectMapper.readTree(ex.contentUTF8());
             if (body != null && body.hasNonNull("detail")) {
-                return body.get("detail").asText();
+                return body.get("detail").asString();
             }
         } catch (Exception parseError) {
             log.debug("Respuesta de transaction-service no es ProblemDetail", parseError);

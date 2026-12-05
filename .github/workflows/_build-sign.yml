@@ -75,6 +75,10 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,scope=${{ matrix.service }},mode=max
 
+      # anchore/sbom-action no crea el directorio de output-file (ENOENT si no existe).
+      - name: Preparar directorio de salida
+        run: mkdir -p out
+
       - name: SBOM CycloneDX del artefacto exacto (por digest)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:

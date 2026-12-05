@@ -1,0 +1,99 @@
+# 10-workloads.yaml — topología mínima para el movimiento lateral (escenario A).
+#   ledger      : servicio "sensible" (httpd:8083) que solo transaction debe alcanzar.
+#   transaction : ruta legítima hacia ledger.
+#   payment     : servicio "comprometido" que intentará saltar a ledger (debe bloquearse).
+# Todos cumplen Pod Security 'restricted' (non-root, sin privilegios, caps drop ALL,
+# seccomp RuntimeDefault) para poder correr en el namespace bisapay-soc.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: bisapay-soc
+  labels: { app: ledger }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ledger } }
+  template:
+    metadata:
+      labels: { app: ledger }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: ledger
+          image: busybox:1.37
+          command: ["sh", "-c", "mkdir -p /tmp/www && echo ok > /tmp/www/index.html && httpd -f -p 8083 -h /tmp/www"]
+          ports: [{ containerPort: 8083 }]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: "10m", memory: "16Mi" }
+            limits: { cpu: "100m", memory: "64Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+  namespace: bisapay-soc
+spec:
+  selector: { app: ledger }
+  ports: [{ port: 8083, targetPort: 8083 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transaction
+  namespace: bisapay-soc
+  labels: { app: transaction }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: transaction } }
+  template:
+    metadata:
+      labels: { app: transaction }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: transaction
+          image: busybox:1.37
+          command: ["sh", "-c", "sleep 3600"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: "10m", memory: "16Mi" }
+            limits: { cpu: "100m", memory: "64Mi" }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  namespace: bisapay-soc
+  labels: { app: payment }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: payment } }
+  template:
+    metadata:
+      labels: { app: payment }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10003
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: payment
+          image: busybox:1.37
+          command: ["sh", "-c", "sleep 3600"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: "10m", memory: "16Mi" }
+            limits: { cpu: "100m", memory: "64Mi" }

@@ -1,0 +1,31 @@
+# 20-networkpolicy.yaml — "NetworkPolicy real" del movimiento lateral (escenario A).
+# Requiere un CNI que las aplique (Calico). Con kindnet NO se bloquearía nada.
+#
+# (1) default-deny-ingress : nadie recibe tráfico salvo que una política lo permita.
+# (2) allow-ledger-from-transaction : ledger:8083 SOLO acepta ingress de transaction.
+#     ⇒ transaction→ledger PERMITIDO · payment→ledger RECHAZADO (sin ruta autorizada).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: bisapay-soc
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ledger-from-transaction
+  namespace: bisapay-soc
+spec:
+  podSelector:
+    matchLabels: { app: ledger }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: transaction }
+      ports:
+        - protocol: TCP
+          port: 8083

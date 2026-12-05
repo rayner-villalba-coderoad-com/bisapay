@@ -1,0 +1,25 @@
+# 00-namespaces.yaml — namespaces de la demo con Pod Security Admission (PSA).
+#
+# bisapay-soc : PSA enforce=restricted → el API server RECHAZA en admisión cualquier
+#   Pod privilegiado / root / con hostPath (escenario B: escalada de privilegios).
+#   Las cargas legítimas (ledger/payment/transaction) cumplen 'restricted'.
+# bisapay-drift : PSA enforce=baseline (deja pasar lo que PSA no cubre, p. ej. env
+#   sensibles) → el control que detecta el drift aquí es KYVERNO, no PSA (escenario C).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bisapay-soc
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    soc-demo: "true"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bisapay-drift
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: baseline
+    soc-demo: "true"

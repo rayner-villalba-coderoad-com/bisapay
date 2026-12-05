@@ -32,3 +32,15 @@ paths = [
   '''^security-out/''',
   '''^\.semgrep/''',
 ]
+
+# Fixture de demo del Vector 1 del arnés SOC: clave FALSA plantada a propósito para
+# demostrar la detección de gitleaks en un repo EFÍMERO. condition="AND" → sólo se exime
+# ESTE valor exacto en ESTE archivo; el mismo valor que la demo escribe en
+# `application.properties` del repo efímero (otro path) SÍ se detecta, así que la demo
+# sigue probando el bloqueo. Cualquier OTRO secreto en este archivo también se detecta.
+[[allowlists]]
+description = "Secreto de demo (no real) de security/soc/vectors/vector1_pipeline.sh"
+condition = "AND"
+paths = ['''^security/soc/vectors/vector1_pipeline\.sh$''']
+regexes = ['''bp_live_0123456789abcdefABCDEF0123''']
+regexTarget = "match"
