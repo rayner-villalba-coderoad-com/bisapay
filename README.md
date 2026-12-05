@@ -1,6 +1,6 @@
 # 💳 BisaPay – Payment Gateway (Microservicios)
 
-Demo de pasarela de pagos con **microservicios Spring Boot 3 / Java 21** y frontend **React**, orquestados con Docker Compose y un pipeline CI/CD en GitHub Actions.
+Demo de pasarela de pagos con **microservicios Spring Boot 4 / Java 21** y frontend **React**, orquestados con Docker Compose y un pipeline CI/CD en GitHub Actions.
 
 ## Arquitectura
 

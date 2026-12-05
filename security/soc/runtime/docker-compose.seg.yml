@@ -1,0 +1,36 @@
+# docker-compose.seg.yml — Topología SEGMENTADA de referencia (documentación).
+#
+# vector3_runtime.sh crea las redes/contenedores directamente con `docker network` +
+# `docker run` (más determinista para el test de conectividad), pero esta es la misma
+# segmentación expresada como compose, para leerla/razonarla:
+#
+#   red "front": payment, transaction          (payment NO está en "back")
+#   red "back" : transaction, ledger           (ledger SOLO en "back")
+#   → payment NO puede alcanzar ledger (movimiento lateral bloqueado);
+#     transaction sí (ruta autorizada), por estar en ambas redes.
+#
+# Contraste con docker-compose.yml raíz: allí todo comparte una única red plana
+# `bisapay-net`, donde payment SÍ alcanza ledger (la brecha que esto cierra).
+
+services:
+  ledger:
+    image: busybox:1.37
+    command: httpd -f -p 8083 -h /etc
+    networks: [back]
+
+  transaction:
+    image: busybox:1.37
+    command: sleep infinity
+    networks: [front, back]   # único servicio con ruta legítima a ledger
+
+  payment:
+    image: busybox:1.37
+    command: sleep infinity
+    networks: [front]         # sin acceso a "back" → no puede alcanzar ledger
+
+networks:
+  front:
+    driver: bridge
+  back:
+    driver: bridge
+    internal: true            # sin egreso a Internet (defensa en profundidad)

@@ -1,0 +1,39 @@
+name: Dependency graph (Maven)
+
+# GitHub sólo detecta las dependencias directas de los pom.xml. Este workflow envía el árbol Maven
+# resuelto (con transitivas) de main, para que:
+#  - las alertas de Dependabot cubran también las dependencias transitivas;
+#  - el dependency review de los PR (pr.yml) tenga un snapshot base contra el que comparar.
+
+on:
+  push:
+    branches: [main]
+    paths: ["**/pom.xml", ".github/workflows/dependency-graph.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependency-graph-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  submit:
+    name: submit maven snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write          # envío del snapshot al grafo de dependencias
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: advanced-security/maven-dependency-submission-action@a64327a7329c9939cf675e458452febe1894a70c # v6.0.1
+        with:
+          directory: .
+          correlator: maven-dependency-graph

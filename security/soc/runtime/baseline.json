@@ -1,0 +1,9 @@
+{
+  "_comment": "Línea base de configuración runtime conocida-buena. El checker de drift de vector3_runtime.sh compara docker inspect contra 'expected' y marca cualquier desviación.",
+  "expected": {
+    "user_nonroot": true,
+    "allow_privileged": false,
+    "allow_socket_mount": false,
+    "env_denylist": ["AWS_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID", "DOCKER_HOST", "LD_PRELOAD"]
+  }
+}

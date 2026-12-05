@@ -1,0 +1,20 @@
+{
+  "_comment": "Política de admisión de imágenes (modelo del Kyverno ClusterPolicy del repo, evaluada en Docker por vector1_pipeline.sh). Una imagen se admite solo si cumple las tres reglas.",
+  "rules": {
+    "require_signed": {
+      "description": "Firma keyless cosign del workflow _build-sign.yml (OIDC GitHub).",
+      "enforced_by": "cosign verify (si disponible) o checker: ausencia de firma = no firmada",
+      "severity": "high"
+    },
+    "disallow_root": {
+      "description": "El contenedor NO debe correr como root (User != '' / 0 / root).",
+      "enforced_by": "docker inspect .Config.User",
+      "severity": "high"
+    },
+    "disallow_privileged": {
+      "description": "HostConfig.Privileged debe ser false; sin --cap-add peligrosos ni montaje de docker.sock.",
+      "enforced_by": "docker inspect .HostConfig.Privileged / .Mounts",
+      "severity": "critical"
+    }
+  }
+}
